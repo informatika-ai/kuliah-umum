@@ -1,0 +1,3 @@
+[build]
+  publish = "."                  # folder root untuk frontend (index.html)
+  functions = "netlify/functions"  # folder serverless functions

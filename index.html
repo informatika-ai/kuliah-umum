@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Seminar Slide Validation</title>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+</head>
+<body>
+<h2>Upload Slide Seminar (15 halaman)</h2>
+<input type="file" id="fileInput" accept=".pptx"/>
+<button onclick="processFile()">Submit</button>
+<div id="result"></div>
+<div id="ticket"></div>
+
+<script>
+async function processFile() {
+    const fileInput = document.getElementById('fileInput');
+    const file = fileInput.files[0];
+    if(!file) return alert("Pilih file slide!");
+
+    const resultDiv = document.getElementById('result');
+    resultDiv.innerHTML = "Memproses slide...";
+
+    const reader = new FileReader();
+    reader.onload = async function(e) {
+        const arrayBuffer = e.target.result;
+        let fullText = "";
+
+        try {
+            const zip = await JSZip.loadAsync(arrayBuffer);
+            const slides = Object.keys(zip.files).filter(f => f.includes("ppt/slides/slide"));
+
+            for(const slideName of slides){
+                const slideXML = await zip.files[slideName].async("string");
+                const regex = /<a:t>(.*?)<\/a:t>/g;
+                let match;
+                while(match = regex.exec(slideXML)){
+                    fullText += match[1] + "\n";
+                }
+            }
+
+            const prompt = `
+Ini adalah teks slide peserta:
+
+${fullText}
+
+Tugasmu:
+1. Periksa jumlah slide = 15
+2. Cek konten sopan dan informatif
+3. Jika OK, balas "VALID"
+4. Jika tidak OK, balas "TIDAK VALID" + alasannya
+`;
+
+            const response = await fetch("/.netlify/functions/validate", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ prompt })
+            });
+
+            // --- Error handling ---
+            let data;
+            try {
+                data = await response.json();
+            } catch(e){
+                const text = await response.text();
+                console.error("Failed to parse JSON:", text);
+                resultDiv.innerHTML = "Error: Response tidak valid. Lihat console untuk detail.";
+                return;
+            }
+
+            if(data.error){
+                console.error("Function error:", data.error, data.raw || "");
+                resultDiv.innerHTML = "Error: " + data.error;
+                return;
+            }
+
+            const verdict = data.choices[0].message.content.trim();
+            resultDiv.innerHTML = "<b>Hasil Validasi:</b> " + verdict;
+
+            if(verdict.includes("VALID")){
+                generateTicket("Peserta Seminar", "ID-" + Math.floor(Math.random()*10000));
+            }
+
+        } catch(err){
+            console.error(err);
+            resultDiv.innerHTML = "Error: " + err.message;
+        }
+    };
+    reader.readAsArrayBuffer(file);
+}
+
+function generateTicket(name, id){
+    const ticketDiv = document.getElementById('ticket');
+    ticketDiv.innerHTML = "<h3>Tiket Siap! Download di bawah</h3>";
+
+    const qrDiv = document.createElement("div");
+    new QRCode(qrDiv, id);
+    ticketDiv.appendChild(qrDiv);
+
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF();
+    doc.setFontSize(18);
+    doc.text("TIKET SEMINAR", 20, 20);
+    doc.setFontSize(14);
+    doc.text("Nama: " + name, 20, 40);
+    doc.text("ID: " + id, 20, 50);
+
+    const pdfUrl = doc.output('bloburl');
+    const link = document.createElement('a');
+    link.href = pdfUrl;
+    link.download = "Tiket_Seminar.pdf";
+    link.textContent = "Download Tiket PDF";
+    ticketDiv.appendChild(link);
+}
+</script>
+</body>
+</html>
